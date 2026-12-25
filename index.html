@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Whiteboard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Whiteboard">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#ffffff">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<style>
+:root{color-scheme:light;--ink:#16181d;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:#fff;color:var(--ink);font:16px/1.4 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+[hidden]{display:none!important}
+button{font:inherit;border:0;background:none;color:inherit;padding:0;display:grid;place-items:center;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:focus-visible{outline:3px solid #1f5fd6;outline-offset:2px}
+button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#board{position:fixed;left:0;right:0;top:0;height:100vh;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
+#board.draw{cursor:crosshair}
+#ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ink path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+#world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+.t{position:absolute;width:max-content;max-width:520px;min-width:24px;padding:6px 10px;border-radius:10px;line-height:1.25;font-weight:500;white-space:pre-wrap;overflow-wrap:anywhere;cursor:grab}
+.draw .t{pointer-events:none}
+.t.sel{box-shadow:0 0 0 2px #1f5fd6}
+.t.edit{user-select:text;-webkit-user-select:text;touch-action:auto;cursor:text;outline:0;box-shadow:0 0 0 2px #1f5fd6;background:#fff;caret-color:#1f5fd6}
+.t.edit:empty::before{content:"Type here";color:#767b86}
+#hint{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#6b707b;font-size:20px}
+
+.bar{position:fixed;display:flex;background:var(--ink);color:#fff;border-radius:18px;padding:4px;box-shadow:0 6px 22px #0004}
+.bar button{height:44px;border-radius:14px}
+#menu{gap:4px;border-radius:36px;padding:6px;animation:pop .14s ease-out}
+#menu button{width:60px;height:60px;border-radius:50%}
+#menu button:active,.bar button:active{background:#ffffff2e}
+#menu svg{width:30px;height:30px}
+@keyframes pop{from{transform:scale(.7);opacity:0}}
+#tools button{width:48px;font-weight:600}
+#pens{left:50%;transform:translateX(-50%);bottom:calc(14px + var(--sab));width:min(448px,calc(100% - 16px))}
+#pens button{flex:1 1 0;min-width:0}
+#pens [aria-pressed=true]{background:#ffffff38}
+.dot{width:24px;height:24px;border-radius:50%;border:2px solid #fff;pointer-events:none}
+#toast{left:50%;transform:translateX(-50%);top:calc(14px + var(--sat));align-items:center;padding:4px 6px 4px 16px;gap:10px;white-space:nowrap}
+#toast button{padding:0 12px;font-weight:700;color:#a9c8ff}
+#toast span{padding:11px 0}
+</style>
+</head>
+<body>
+<div id="board" aria-label="Whiteboard">
+  <svg id="ink" aria-hidden="true"><g id="g"></g></svg>
+  <div id="world"></div>
+  <div id="hint" hidden>Double-tap anywhere to start</div>
+</div>
+
+<div id="menu" class="bar" hidden>
+  <button id="add" aria-label="Add text"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
+  <button id="pencil" aria-label="Draw"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4"/></svg></button>
+</div>
+
+<div id="tools" class="bar" hidden>
+  <button id="tEdit" aria-label="Edit text"><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></button>
+  <button id="tSmall" aria-label="Smaller text">A−</button>
+  <button id="tBig" aria-label="Bigger text">A+</button>
+  <button id="tColor" aria-label="Change text colour"><i class="dot"></i></button>
+  <button id="tDel" aria-label="Delete text"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+</div>
+
+<div id="pens" class="bar" hidden>
+  <span id="colors" style="display:contents"></span>
+  <button id="pWidth" aria-label="Pencil thickness"><svg viewBox="0 0 24 24"><path id="wLine" d="M5 17Q9 5 12 12T19 7"/></svg></button>
+  <button id="pErase" aria-label="Eraser" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 20l-5-5L15 4l6 6-10 10zM9 10l6 6M9 20h11"/></svg></button>
+  <button id="pUndo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 010 10H9"/></svg></button>
+  <button id="pClear" aria-label="Clear the board"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+  <button id="pDone" aria-label="Finish drawing"><svg viewBox="0 0 24 24"><path d="M5 13l5 5L20 6"/></svg></button>
+</div>
+
+<div id="toast" class="bar" role="status" hidden><span></span><button id="toastUndo">Undo</button></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const board = $('board'), g = $('g'), world = $('world'), menu = $('menu'), tools = $('tools'), pens = $('pens'), toast = $('toast');
+const COLORS = [['Black', '#16181d'], ['Red', '#d3202f'], ['Blue', '#1f5fd6'], ['Green', '#148344']];
+const WIDTHS = [3, 6, 12], SIZES = [16, 20, 26, 34, 46, 62, 84];
+const KEY = 'whiteboard-v1';
+const REF = 669; // iPhone Duo inner screen, short side, in points
+
+let items = new Map(), els = new Map(), undoStack = [];
+let view = {x: 0, y: 0, s: 1}, drawing = false, erasing = false, color = COLORS[0][1], width = WIDTHS[1];
+let sel = null, edit = null, menuAt = null;
+
+/* ---------- saving: everything stays on this phone ---------- */
+let full = false;
+try { items = new Map(JSON.parse(localStorage.getItem(KEY) || '{}').items || []); } catch {}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({items: [...items]})); full = false; }
+  catch { if (!full) { full = true; say('Storage is full. New changes are not saved'); } }
+}
+
+/* ---------- drawing the board ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const nums = p => p.split(' ').map(Number);
+function path(p) {
+  if (p.length < 4) return `M${p[0]} ${p[1]}h.01`;
+  let d = `M${p[0]} ${p[1]}`;
+  for (let i = 2; i < p.length - 2; i += 2) d += `Q${p[i]} ${p[i + 1]} ${(p[i] + p[i + 2]) / 2} ${(p[i + 1] + p[i + 3]) / 2}`;
+  return d + `L${p[p.length - 2]} ${p[p.length - 1]}`;
+}
+function render(id) {
+  const it = items.get(id);
+  let el = els.get(id);
+  if (!it) { el?.remove(); els.delete(id); if (sel === id) select(null); return; }
+  if (it.t === 'ink') {
+    if (!el) { el = document.createElementNS(NS, 'path'); g.append(el); els.set(id, el); }
+    el.setAttribute('d', path(nums(it.p)));
+    el.setAttribute('stroke', it.c); el.setAttribute('stroke-width', it.w);
+  } else {
+    if (!el) { el = document.createElement('div'); el.className = 't'; el.dataset.id = id; world.append(el); els.set(id, el); }
+    el.style.cssText = `left:${+it.x}px;top:${+it.y}px;font-size:${+it.s}px`;
+    el.style.color = it.c;
+    if (edit?.id !== id && el.textContent !== it.text) el.textContent = it.text;
+  }
+}
+const hint = () => { $('hint').hidden = items.size > 0 || drawing || !menu.hidden; };
+function renderAll() {
+  for (const id of [...els.keys()]) if (!items.has(id)) render(id);
+  [...items].sort((a, b) => (a[1].n || 0) - (b[1].n || 0)).forEach(([id]) => render(id));
+  hint();
+}
+function applyView() {
+  g.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.s})`);
+  world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+  placeTools();
+}
+const toWorld = (x, y) => ({x: (x - view.x) / view.s, y: (y - view.y) / view.s});
+
+/* The centre of the board stays at the centre of whichever screen is open.
+   If something would fall outside, zoom out until it all fits. */
+function fit() {
+  const W = board.clientWidth, H = board.clientHeight;
+  if (!W || !H) return;
+  let s = Math.min(1.5, Math.max(.5, Math.min(W, H) / REF)), cx = 0, cy = 0;
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const [id, it] of items) {
+    if (it.t === 'ink') {
+      const p = nums(it.p);
+      for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); c = Math.max(c, p[i]); b = Math.min(b, p[i + 1]); d = Math.max(d, p[i + 1]); }
+    } else {
+      const el = els.get(id);
+      a = Math.min(a, it.x); b = Math.min(b, it.y);
+      c = Math.max(c, it.x + (el?.offsetWidth || 0)); d = Math.max(d, it.y + (el?.offsetHeight || 0));
+    }
+  }
+  if (a < -W / 2 / s || c > W / 2 / s || b < -H / 2 / s || d > H / 2 / s) {
+    s = Math.max(.08, Math.min(s, (W - 40) / Math.max(1, c - a), (H - 40) / Math.max(1, d - b)));
+    cx = (a + c) / 2; cy = (b + d) / 2;
+  }
+  view = {s, x: W / 2 - cx * s, y: H / 2 - cy * s};
+  applyView();
+}
+
+/* ---------- undo ---------- */
+const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const copy = it => it ? {...it} : null;
+function commit(changes) { // [[id, before]]
+  if (!changes.length) return;
+  undoStack.push(changes); if (undoStack.length > 100) undoStack.shift();
+  save(); hint();
+}
+function undo() {
+  const ch = undoStack.pop();
+  if (!ch) return;
+  for (const [id, before] of ch) { if (before) items.set(id, before); else items.delete(id); }
+  renderAll(); save(); placeTools();
+  toast.hidden = true;
+}
+let toastTimer;
+function say(msg, canUndo) {
+  toast.firstElementChild.textContent = msg;
+  $('toastUndo').hidden = !canUndo;
+  toast.style.paddingRight = canUndo ? '' : '16px';
+  toast.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.hidden = true, 5000);
+}
+
+/* ---------- the + and pencil menu ---------- */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function openMenu(x, y) {
+  select(null);
+  menuAt = toWorld(x, y);
+  menu.hidden = false;
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.left = clamp(x - w / 2, 10, innerWidth - w - 10) + 'px';
+  menu.style.top = (y - h - 22 > 56 ? y - h - 22 : y + 26) + 'px';
+  hint();
+}
+function closeMenu() { menu.hidden = true; hint(); }
+$('add').onclick = () => {
+  const id = newId();
+  items.set(id, {t: 'text', x: Math.round(menuAt.x - 12), y: Math.round(menuAt.y - 22), s: 26, c: COLORS[0][1], text: '', n: Date.now()});
+  render(id); closeMenu(); startEdit(id, true);
+};
+$('pencil').onclick = () => { closeMenu(); setDraw(true); };
+
+/* ---------- text ---------- */
+function select(id) {
+  if (sel) els.get(sel)?.classList.remove('sel');
+  sel = id;
+  if (id) els.get(id).classList.add('sel');
+  placeTools();
+}
+function placeTools() {
+  tools.hidden = !sel || !!edit || !!(act && act.moved);
+  if (tools.hidden) return;
+  $('tColor').firstElementChild.style.background = items.get(sel).c;
+  const r = els.get(sel).getBoundingClientRect(), w = tools.offsetWidth, h = tools.offsetHeight;
+  tools.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px';
+  tools.style.top = clamp(r.top - h - 14 > 50 ? r.top - h - 14 : r.bottom + 14, 8, innerHeight - h - 8) + 'px';
+}
+function startEdit(id, fresh) {
+  const el = els.get(id);
+  select(null);
+  edit = {id, fresh, before: fresh ? null : copy(items.get(id)), view: {...view}};
+  el.classList.add('edit');
+  el.setAttribute('contenteditable', 'plaintext-only');
+  if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
+  // keep the text clear of the keyboard
+  const top = el.getBoundingClientRect().top, lim = innerHeight * .3;
+  if (matchMedia('(pointer:coarse)').matches && top > lim) { view.y -= top - lim; applyView(); }
+  el.focus({preventScroll: true});
+  const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function endEdit() {
+  if (!edit) return;
+  const {id, fresh, before, view: v} = edit, el = els.get(id), it = items.get(id);
+  edit = null;
+  const text = el.innerText.replace(/\s+$/, '');
+  el.contentEditable = 'false'; el.removeAttribute('contenteditable'); el.classList.remove('edit');
+  el.blur(); getSelection().removeAllRanges(); scrollTo(0, 0);
+  view = v;
+  if (!text) {
+    items.delete(id); render(id);
+    if (fresh) save(); else commit([[id, before]]);
+  } else {
+    it.text = text; el.textContent = text;
+    if (fresh || before.text !== text) commit([[id, before]]);
+  }
+  applyView(); hint();
+  if (resized) { resized = false; fit(); }
+}
+world.addEventListener('input', () => { // a draft survives the app being closed mid-sentence
+  if (!edit) return;
+  const it = items.get(edit.id); it.text = els.get(edit.id).innerText.replace(/\s+$/, '');
+  if (it.text) save();
+});
+world.addEventListener('focusout', () => setTimeout(() => { if (edit && document.activeElement !== els.get(edit.id)) endEdit(); }, 0));
+function change(fn) {
+  const id = sel, it = items.get(id), before = copy(it);
+  fn(it); render(id); commit([[id, before]]); placeTools();
+}
+$('tEdit').onclick = () => startEdit(sel);
+const step = d => change(it => { it.s = SIZES[clamp(SIZES.indexOf(it.s) + d, 0, SIZES.length - 1)]; });
+$('tSmall').onclick = () => step(-1);
+$('tBig').onclick = () => step(1);
+$('tColor').onclick = () => change(it => { it.c = COLORS[(COLORS.findIndex(c => c[1] === it.c) + 1) % COLORS.length][1]; });
+$('tDel').onclick = () => {
+  const id = sel, before = copy(items.get(id));
+  items.delete(id); render(id); commit([[id, before]]); say('Text deleted', true);
+};
+
+/* ---------- pencil tools ---------- */
+$('colors').innerHTML = COLORS.map(([n, c]) => `<button data-c="${c}" aria-label="${n}"><i class="dot" style="background:${c}"></i></button>`).join('');
+function paintPens() {
+  for (const b of $('colors').children) b.setAttribute('aria-pressed', !erasing && b.dataset.c === color);
+  $('pErase').setAttribute('aria-pressed', erasing);
+  $('wLine').style.strokeWidth = 1.5 + WIDTHS.indexOf(width) * 2;
+}
+function setDraw(on) {
+  drawing = on; erasing = false;
+  board.classList.toggle('draw', on); pens.hidden = !on;
+  select(null); paintPens(); hint();
+}
+$('colors').onclick = e => { const b = e.target.closest('button'); if (b) { color = b.dataset.c; erasing = false; paintPens(); } };
+$('pWidth').onclick = () => { width = WIDTHS[(WIDTHS.indexOf(width) + 1) % WIDTHS.length]; erasing = false; paintPens(); };
+$('pErase').onclick = () => { erasing = !erasing; paintPens(); };
+$('pUndo').onclick = undo;
+$('pDone').onclick = () => setDraw(false);
+$('pClear').onclick = () => {
+  if (!items.size) return;
+  const ch = [...items].map(([id, it]) => [id, it]);
+  items.clear(); renderAll(); commit(ch); say('Board cleared', true);
+};
+$('toastUndo').onclick = undo;
+
+function eraseAt(x, y) {
+  const p = toWorld(x, y), r = 14 / view.s;
+  for (const [id, it] of items) {
+    if (it.t !== 'ink') continue;
+    const q = nums(it.p), R = (r + it.w / 2) ** 2;
+    for (let i = 0; i < q.length; i += 2) {
+      const ax = q[i], ay = q[i + 1], dx = (q[i + 2] ?? ax) - ax, dy = (q[i + 3] ?? ay) - ay;
+      const t = clamp(((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      if ((ax + t * dx - p.x) ** 2 + (ay + t * dy - p.y) ** 2 < R) { act.gone.push([id, it]); items.delete(id); render(id); break; }
+    }
+  }
+}
+
+/* ---------- fingers ---------- */
+var ptrs = new Map(), act = null, lastTap = null;
+const r1 = v => Math.round(v * 10) / 10;
+function addPoint(x, y) {
+  const w = toWorld(x, y), p = act.p, n = p.length;
+  if (n && Math.hypot(w.x - p[n - 2], w.y - p[n - 1]) < 1.2 / view.s) return;
+  p.push(r1(w.x), r1(w.y));
+  items.get(act.id).p = p.join(' ');
+  render(act.id);
+  if (p.length > 3000) { commit([[act.id, null]]); beginStroke(p.slice(-2)); }
+}
+function beginStroke(p) {
+  const id = newId();
+  items.set(id, {t: 'ink', c: color, w: r1(width / view.s), p: p.join(' '), n: Date.now()});
+  act = {kind: 'stroke', id, p}; render(id);
+}
+function cancelAct() { // a second finger arrived: this is a pinch, not a stroke or a move
+  if (act?.kind === 'stroke') { items.delete(act.id); render(act.id); }
+  if (act?.kind === 'text' && act.moved) { items.set(act.id, act.before); render(act.id); }
+  if (act?.kind === 'erase') commit(act.gone);
+  act = null;
+}
+board.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  if (edit) {
+    if (e.target.closest('.edit')) return;
+    endEdit(); lastTap = null; e.preventDefault(); return;
+  }
+  e.preventDefault();
+  try { board.setPointerCapture(e.pointerId); } catch {}
+  const x = e.clientX, y = e.clientY;
+  ptrs.set(e.pointerId, {x, y});
+  if (ptrs.size === 2) {
+    cancelAct();
+    const [a, b] = [...ptrs.values()];
+    act = {kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), m: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2), s: view.s};
+    return;
+  }
+  if (ptrs.size > 2) return;
+  if (drawing) {
+    if (erasing) { act = {kind: 'erase', gone: []}; eraseAt(x, y); }
+    else { const w = toWorld(x, y); beginStroke([r1(w.x), r1(w.y)]); }
+    return;
+  }
+  const id = e.target.closest('.t')?.dataset.id;
+  act = {kind: id ? 'text' : 'tap', id, x, y, moved: false, before: id && copy(items.get(id)), menu: !menu.hidden};
+  closeMenu();
+});
+board.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId) || !act) return;
+  const x = e.clientX, y = e.clientY;
+  ptrs.set(e.pointerId, {x, y});
+  if (act.kind === 'pinch') {
+    if (ptrs.size < 2) return;
+    const [a, b] = [...ptrs.values()], s = clamp(act.s * Math.hypot(a.x - b.x, a.y - b.y) / (act.d || 1), .08, 6);
+    view = {s, x: (a.x + b.x) / 2 - act.m.x * s, y: (a.y + b.y) / 2 - act.m.y * s};
+    applyView();
+  } else if (act.kind === 'stroke') {
+    const all = e.getCoalescedEvents?.() || [];
+    for (const c of all.length ? all : [e]) addPoint(c.clientX, c.clientY);
+  } else if (act.kind === 'erase') eraseAt(x, y);
+  else {
+    if (!act.moved && Math.hypot(x - act.x, y - act.y) < 8) return;
+    if (!act.moved) { act.moved = true; if (act.id) select(act.id); }
+    if (act.id) {
+      const it = items.get(act.id);
+      it.x = r1(act.before.x + (x - act.x) / view.s); it.y = r1(act.before.y + (y - act.y) / view.s);
+      render(act.id);
+    }
+  }
+});
+function up(e) {
+  if (!ptrs.delete(e.pointerId)) return;
+  const a = act;
+  if (a?.kind === 'pinch') { if (!ptrs.size) act = null; }
+  else if (e.type === 'pointercancel') cancelAct();
+  else if (a) {
+    act = null;
+    if (a.kind === 'stroke') commit([[a.id, null]]);
+    else if (a.kind === 'erase') commit(a.gone);
+    else if (a.moved) { lastTap = null; if (a.id) { commit([[a.id, a.before]]); placeTools(); } }
+    else {
+      const now = performance.now(), x = e.clientX, y = e.clientY;
+      const dbl = lastTap && now - lastTap.t < 380 && Math.hypot(x - lastTap.x, y - lastTap.y) < 36;
+      lastTap = dbl ? null : {t: now, x, y};
+      if (dbl) a.id ? startEdit(a.id) : openMenu(x, y);
+      else select(a.id || null);
+    }
+  }
+}
+board.addEventListener('pointerup', up);
+board.addEventListener('pointercancel', up);
+// stop iOS from selecting text, showing the magnifier or sending a late click to the menu
+for (const ev of ['touchstart', 'touchend']) board.addEventListener(ev, e => { if (!e.target.closest('.edit')) e.preventDefault(); }, {passive: false});
+for (const ev of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(ev, e => { if (!e.target.closest?.('.edit')) e.preventDefault(); });
+board.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (edit) return;
+  if (e.ctrlKey || e.metaKey) {
+    const m = toWorld(e.clientX, e.clientY), s = clamp(view.s * Math.exp(-e.deltaY / 200), .08, 6);
+    view = {s, x: e.clientX - m.x * s, y: e.clientY - m.y * s};
+  } else { view.x -= e.deltaX; view.y -= e.deltaY; }
+  applyView();
+}, {passive: false});
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (edit) endEdit(); else { closeMenu(); select(null); if (drawing) setDraw(false); } }
+  if (edit) return;
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  if (sel && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); $('tDel').click(); }
+});
+
+/* ---------- start ---------- */
+var resized = false;
+let size = '';
+renderAll();
+const ro = new ResizeObserver(() => { // folding, unfolding and turning the phone
+  const now = board.clientWidth + 'x' + board.clientHeight;
+  if (now === size) return;
+  const start = !size; size = now;
+  if (edit) { resized = true; return; } // probably the keyboard
+  if (!start) closeMenu();
+  fit();
+});
+ro.observe(board);
+
+navigator.storage?.persist?.().catch(() => {});
+navigator.serviceWorker?.register('sw.js').catch(() => {}); // opens without a connection
+}
+</script>
+</body>
+</html>
